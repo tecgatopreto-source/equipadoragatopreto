@@ -1,7 +1,10 @@
 const https = require('https');
+const http  = require('http');
 const zlib  = require('zlib');
 const { getDb, DB_SCHEMA } = require('../db/schema');
 const _s = `"${DB_SCHEMA}".`;
+
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 // ── HTTP helper ──────────────────────────────────────────────────────────────
 function httpGet(url, extraHeaders = {}, redirects = 0) {
@@ -9,7 +12,7 @@ function httpGet(url, extraHeaders = {}, redirects = 0) {
     if (redirects > 5) return resolve('');
     const opts = {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'User-Agent': USER_AGENT,
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'pt-BR,pt;q=0.9',
         'Accept-Encoding': 'gzip, deflate, br',
@@ -118,6 +121,54 @@ function urlDeLoja(url) {
   return DOMINIOS_PERMITIDOS.some(d => host === d || host.endsWith('.' + d));
 }
 
+// ── A URL ainda é uma foto? ──────────────────────────────────────────────────
+// Link de loja pode apontar para foto que já saiu do ar. O Mercado Livre não
+// devolve erro nesse caso: redireciona (302) para um GIF "imagem não disponível"
+// (.../img-not-available/.../O.gif, 500x500) — foi o que apareceu no 10572 em
+// 10/12/2026. Por isso a busca automática pede cada candidata e olha só os
+// cabeçalhos (o corpo não é baixado). Nenhuma foto do catálogo é GIF (conferido
+// em 10/12/2026), então GIF é recusado de modo geral.
+//
+// avaliarResposta decide só pelos cabeçalhos: 'foto' | 'seguir' | 'recusar'.
+function avaliarResposta({ status, contentType, location }) {
+  if ([301, 302, 303, 307, 308].includes(status)) {
+    if (!location || /img-not-available/i.test(location)) return 'recusar';
+    return 'seguir';
+  }
+  if (status < 200 || status >= 300) return 'recusar';
+  const tipo = String(contentType || '').toLowerCase();
+  if (!tipo.startsWith('image/') || tipo.startsWith('image/gif')) return 'recusar';
+  return 'foto';
+}
+
+// Segue no máximo 3 redirecionamentos, e só para domínio de loja permitido
+// (o servidor nunca é levado a pedir endereço fora da lista). Timeout de 8 s;
+// qualquer falha conta como "não é foto".
+function imagemResponde(url, saltos = 0) {
+  return new Promise((resolve) => {
+    if (saltos > 3 || !urlDeLoja(url)) return resolve(false);
+    const mod = url.startsWith('http:') ? http : https;
+    let req;
+    try {
+      req = mod.get(url, { headers: { 'User-Agent': USER_AGENT, 'Accept': 'image/*' } }, (res) => {
+        const decisao = avaliarResposta({
+          status: res.statusCode,
+          contentType: res.headers['content-type'],
+          location: res.headers.location,
+        });
+        const destino = res.headers.location;
+        res.destroy();
+        if (decisao !== 'seguir') return resolve(decisao === 'foto');
+        let prox;
+        try { prox = new URL(destino, url).href; } catch { return resolve(false); }
+        resolve(imagemResponde(prox, saltos + 1));
+      });
+    } catch { return resolve(false); }
+    req.setTimeout(8000, () => { req.destroy(); resolve(false); });
+    req.on('error', () => resolve(false));
+  });
+}
+
 // ── Busca combinada ──────────────────────────────────────────────────────────
 // Prioridade: Google API (se configurada) → Bing
 async function searchImages(query) {
@@ -147,7 +198,11 @@ function buildQuery(product) {
 // product: { id, name }
 // Retorna rows salvas em product_images.
 async function searchAndSaveImages(product) {
-  const urls = (await searchImages(buildQuery(product))).filter(urlDeLoja);
+  // Só loja permitida e só link que ainda responde como foto (em paralelo).
+  // Se sobrarem menos de 4, grava as que sobraram.
+  const candidatas = (await searchImages(buildQuery(product))).filter(urlDeLoja);
+  const respondem  = await Promise.all(candidatas.map(u => imagemResponde(u)));
+  const urls = candidatas.filter((_, i) => respondem[i]);
 
   if (!urls.length) return [];
 
@@ -177,4 +232,4 @@ async function searchAndSaveImages(product) {
   } catch { return []; }
 }
 
-module.exports = { searchImages, searchAndSaveImages, buildQuery, urlDeLoja };
+module.exports = { searchImages, searchAndSaveImages, buildQuery, urlDeLoja, avaliarResposta, imagemResponde };
