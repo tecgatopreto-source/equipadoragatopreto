@@ -32,7 +32,7 @@ Enquanto a importação do dia não é feita, a Central mostra a ação pendente
 - **Estoque e preço fiscal e gerencial não são editados à mão:** só mudam pela importação dos PDFs.
 - **Estoque real informado:** negativo = erro; zero = gerencial zera e marca alerta fiscal; positivo = gerencial passa a ser igual ao real.
 - **Auditoria:** cada produto alterado guarda a última mudança em `product_audit` (uma linha por produto, sobrescrita).
-- **Imagens:** até 4 por produto, sempre uma fixada. As da busca automática são substituídas numa nova busca; as manuais nunca são.
+- **Imagens:** até 4 por produto, sempre uma fixada. As da busca automática são substituídas numa nova busca; as manuais nunca são. A busca automática só grava foto de loja/marketplace (lista `DOMINIOS_PERMITIDOS` em `app/lib/image-search.js`); o "Buscar imagens" do admin mostra tudo, sem filtro.
 
 ## Sessão (igual aos outros sistemas desde 08/10/2026)
 
