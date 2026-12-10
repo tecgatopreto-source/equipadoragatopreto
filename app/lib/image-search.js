@@ -83,6 +83,41 @@ async function bingSearch(query) {
   } catch { return []; }
 }
 
+// ── Lojas permitidas na busca automática ─────────────────────────────────────
+// A busca automática grava sem ninguém olhar, e o Bing às vezes devolve lixo
+// (wallpaper de anime, capa de TCC, meme) — ex.: produto 8091 em 06/11/2026.
+// Por isso ela só aceita imagem hospedada em loja/marketplace. Se nenhuma
+// passar, o produto fica sem foto (mostra o ícone da categoria) e a busca
+// tenta de novo na próxima visita. O picker manual do admin (?fresh=1) usa
+// searchImages() direto, sem este filtro: lá uma pessoa escolhe.
+// Casa o domínio exato ou qualquer subdomínio (http2.mlstatic.com → mlstatic.com).
+// Lista montada em 10/12/2026 a partir dos domínios das fotos automáticas já salvas.
+const DOMINIOS_PERMITIDOS = [
+  // Marketplaces e plataformas de loja (cobrem muitas lojas pequenas)
+  'mlstatic.com', 'mlcdn.com.br', 'magazineluiza.com.br',     // Mercado Livre, Magalu
+  'susercontent.com', 'shopee.com.br',                         // Shopee
+  'tcdn.com.br', 'awsli.com.br', 'irroba.com.br', 'wslojas.com.br',
+  'vteximg.com.br', 'vtexassets.com', 'magazord.com.br', 'mitiendanube.com',
+  'simplo7.net', 'sistemawbuy.com.br', 'iset.io',
+  'b2w.io', 'casasbahia.com.br', 'pontofrio.com.br', 'extra.com.br',
+  'media-amazon.com', 'olx.com.br', 'zst.com.br',
+  // Lojas de autopeças / acessórios
+  'casteloautopecas.com.br', 'reidascapotas.com.br', 'casadascapotas.com',
+  'capotascabral.net', 'lojadomecanico.com.br', 'engatesbrucke.com.br',
+  'machadoautoparts.com.br', 'audioparts.com.br', 'silvaramosacessorios.com.br',
+  'millenniun.com.br', 'elecar.com.br', 'montecarlonet.com.br', 'selvano.com.br',
+  'diskpecas.com.br', 'flashcover.com.br', 'gridcalotas.ind.br', 'fullpneus.com.br',
+  'brproracing.com', 'trevaopecas.com.br', 'milettopecasautomotivas.com.br',
+  'detroitautopecas.com.br', 'saopauloautopecas.com.br', 'continentalautopecas.com.br',
+  'shocklight.com.br', 'venezaautoparts.com.br', 'paranabor.com.br',
+];
+
+function urlDeLoja(url) {
+  let host;
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return false; }
+  return DOMINIOS_PERMITIDOS.some(d => host === d || host.endsWith('.' + d));
+}
+
 // ── Busca combinada ──────────────────────────────────────────────────────────
 // Prioridade: Google API (se configurada) → Bing
 async function searchImages(query) {
@@ -112,7 +147,7 @@ function buildQuery(product) {
 // product: { id, name }
 // Retorna rows salvas em product_images.
 async function searchAndSaveImages(product) {
-  const urls = await searchImages(buildQuery(product));
+  const urls = (await searchImages(buildQuery(product))).filter(urlDeLoja);
 
   if (!urls.length) return [];
 
@@ -142,4 +177,4 @@ async function searchAndSaveImages(product) {
   } catch { return []; }
 }
 
-module.exports = { searchImages, searchAndSaveImages, buildQuery };
+module.exports = { searchImages, searchAndSaveImages, buildQuery, urlDeLoja };
